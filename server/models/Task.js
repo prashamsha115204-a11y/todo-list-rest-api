@@ -1,8 +1,14 @@
-
 const mongoose = require('mongoose');
 
 const taskSchema = new mongoose.Schema(
     {
+        owner: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'User',
+            required: true,
+            index: true
+        },
+
         title: {
             type: String,
             required: [true, 'Task title is required'],
@@ -12,7 +18,8 @@ const taskSchema = new mongoose.Schema(
 
         description: {
             type: String,
-            trim: true
+            trim: true,
+            default: ''
         },
 
         isCompleted: {
@@ -21,7 +28,8 @@ const taskSchema = new mongoose.Schema(
         },
 
         dueDate: {
-            type: Date
+            type: Date,
+            default: null
         }
     },
     {

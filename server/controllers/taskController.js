@@ -1,66 +1,84 @@
-
 const mongoose = require('mongoose');
 const Task = require('../models/Task');
 
-// Allowed fields for task operations
-const allowedFields = ['title', 'description', 'isCompleted', 'dueDate'];
+const allowedFields = [
+    'title',
+    'description',
+    'isCompleted',
+    'dueDate'
+];
 
-// Validate request body fields
+// Validate task information
 const validateTaskData = (data, isUpdate = false) => {
+
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
-        return 'Request body must be a valid JSON object';
+        return 'Invalid request body';
     }
+
     const fields = Object.keys(data);
+
     if (fields.length === 0) {
         return 'Request body cannot be empty';
     }
-    const invalidFields = fields.filter(
-        field => !allowedFields.includes(field)
-    );
-    if (invalidFields.length > 0) {
-        return `Invalid field(s): ${invalidFields.join(', ')}`;
+
+    if (fields.some(field => !allowedFields.includes(field))) {
+        return 'Invalid task field provided';
     }
+
     if (!isUpdate && !data.title) {
         return 'Task title is required';
     }
-    if (Object.prototype.hasOwnProperty.call(data, 'title')) {
-        if (typeof data.title !== 'string' || !data.title.trim()) {
-            return 'Task title must be a non-empty string';
+
+    if ('title' in data) {
+        if (
+            typeof data.title !== 'string' ||
+            !data.title.trim()
+        ) {
+            return 'Task title cannot be empty';
         }
 
         if (data.title.trim().length > 100) {
             return 'Task title cannot exceed 100 characters';
         }
     }
-    if (Object.prototype.hasOwnProperty.call(data, 'description')) {
-        if (typeof data.description !== 'string') {
-            return 'Description must be a string';
-        }
-    }
-    if (Object.prototype.hasOwnProperty.call(data, 'isCompleted')) {
-        if (typeof data.isCompleted !== 'boolean') {
-            return 'isCompleted must be true or false';
-        }
-    }
+
     if (
-        Object.prototype.hasOwnProperty.call(data, 'dueDate') &&
+        'description' in data &&
+        typeof data.description !== 'string'
+    ) {
+        return 'Description must be a string';
+    }
+
+    if (
+        'isCompleted' in data &&
+        typeof data.isCompleted !== 'boolean'
+    ) {
+        return 'Completion status must be true or false';
+    }
+
+    if (
+        'dueDate' in data &&
         data.dueDate !== null &&
         (
             typeof data.dueDate !== 'string' ||
-            data.dueDate.trim() === '' ||
             Number.isNaN(Date.parse(data.dueDate))
         )
     ) {
-        return 'Please provide a valid dueDate';
+        return 'Invalid due date';
     }
+
     return null;
 };
 
-// CREATE TASK
 
+// CREATE TASK
 const createTask = async (req, res, next) => {
+
     try {
-        const tasks = Array.isArray(req.body) ? req.body : [req.body];
+
+        const tasks = Array.isArray(req.body)
+            ? req.body
+            : [req.body];
 
         if (tasks.length === 0) {
             return res.status(400).json({
@@ -70,20 +88,27 @@ const createTask = async (req, res, next) => {
         }
 
         for (const task of tasks) {
-            const validationError = validateTaskData(task);
 
-            if (validationError) {
+            const error = validateTaskData(task);
+
+            if (error) {
                 return res.status(400).json({
                     success: false,
-                    message: validationError
+                    message: error
                 });
             }
         }
 
-        const createdTasks = await Task.insertMany(tasks);
+        const createdTasks = await Task.insertMany(
+            tasks.map(task => ({
+                ...task,
+                owner: req.user.id
+            }))
+        );
 
         res.status(201).json({
             success: true,
+            message: 'Task created successfully',
             count: createdTasks.length,
             data: createdTasks
         });
@@ -96,21 +121,28 @@ const createTask = async (req, res, next) => {
 
 // READ ALL TASKS
 const getAllTasks = async (req, res, next) => {
+
     try {
-        const filter = {};
+
+        const filter = {
+            owner: req.user.id
+        };
 
         if (req.query.completed !== undefined) {
+
             if (!['true', 'false'].includes(req.query.completed)) {
                 return res.status(400).json({
                     success: false,
-                    message: 'completed must be true or false'
+                    message: 'Completed must be true or false'
                 });
             }
 
-            filter.isCompleted = req.query.completed === 'true';
+            filter.isCompleted =
+                req.query.completed === 'true';
         }
 
-        const tasks = await Task.find(filter).sort({ createdAt: -1 });
+        const tasks = await Task.find(filter)
+            .sort({ createdAt: -1 });
 
         res.status(200).json({
             success: true,
@@ -123,9 +155,12 @@ const getAllTasks = async (req, res, next) => {
     }
 };
 
-// READ ONE TASK
+
+// READ SINGLE TASK
 const getTaskById = async (req, res, next) => {
+
     try {
+
         const { id } = req.params;
 
         if (!mongoose.isValidObjectId(id)) {
@@ -135,7 +170,10 @@ const getTaskById = async (req, res, next) => {
             });
         }
 
-        const task = await Task.findById(id);
+        const task = await Task.findOne({
+            _id: id,
+            owner: req.user.id
+        });
 
         if (!task) {
             return res.status(404).json({
@@ -154,9 +192,12 @@ const getTaskById = async (req, res, next) => {
     }
 };
 
+
 // UPDATE TASK
 const updateTask = async (req, res, next) => {
+
     try {
+
         const { id } = req.params;
 
         if (!mongoose.isValidObjectId(id)) {
@@ -166,7 +207,8 @@ const updateTask = async (req, res, next) => {
             });
         }
 
-        const validationError = validateTaskData(req.body, true);
+        const validationError =
+            validateTaskData(req.body, true);
 
         if (validationError) {
             return res.status(400).json({
@@ -175,9 +217,14 @@ const updateTask = async (req, res, next) => {
             });
         }
 
-        const task = await Task.findByIdAndUpdate(
-            id,
-            { $set: req.body },
+        const task = await Task.findOneAndUpdate(
+            {
+                _id: id,
+                owner: req.user.id
+            },
+            {
+                $set: req.body
+            },
             {
                 new: true,
                 runValidators: true
@@ -202,9 +249,12 @@ const updateTask = async (req, res, next) => {
     }
 };
 
+
 // DELETE TASK
 const deleteTask = async (req, res, next) => {
+
     try {
+
         const { id } = req.params;
 
         if (!mongoose.isValidObjectId(id)) {
@@ -214,7 +264,10 @@ const deleteTask = async (req, res, next) => {
             });
         }
 
-        const task = await Task.findByIdAndDelete(id);
+        const task = await Task.findOneAndDelete({
+            _id: id,
+            owner: req.user.id
+        });
 
         if (!task) {
             return res.status(404).json({
@@ -225,14 +278,14 @@ const deleteTask = async (req, res, next) => {
 
         res.status(200).json({
             success: true,
-            message: 'Task deleted successfully',
-            data: task
+            message: 'Task deleted successfully'
         });
 
     } catch (error) {
         next(error);
     }
 };
+
 
 module.exports = {
     createTask,
